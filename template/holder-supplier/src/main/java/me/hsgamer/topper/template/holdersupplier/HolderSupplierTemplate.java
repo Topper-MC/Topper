@@ -1,5 +1,6 @@
 package me.hsgamer.topper.template.holdersupplier;
 
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Optional;
@@ -19,6 +20,10 @@ public class HolderSupplierTemplate {
 
     public void clear() {
         groupMap.clear();
+    }
+
+    public Map<String, HolderGroup<?>> getGroupMap() {
+        return Collections.unmodifiableMap(groupMap);
     }
 
     public <T> SupplierType getType(String group, Supplier<T> entry) {

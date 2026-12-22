@@ -15,6 +15,7 @@
         <module>query</module>
         <module>value</module>
         <module>template</module>
+        <module>bom</module>
     </modules>
 
     <name>Topper</name>

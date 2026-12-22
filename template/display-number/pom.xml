@@ -5,12 +5,13 @@
     <modelVersion>4.0.0</modelVersion>
     <parent>
         <groupId>me.hsgamer</groupId>
-        <artifactId>topper-query</artifactId>
+        <artifactId>topper-template</artifactId>
         <version>4.23.0</version>
     </parent>
 
-    <artifactId>topper-query-display-number</artifactId>
-    <name>Topper Query Display Number</name>
+    <artifactId>topper-template-display-number</artifactId>
+    <name>Topper Template - Display Number</name>
+    <description>A Topper template to display number values</description>
 
     <dependencies>
         <dependency>

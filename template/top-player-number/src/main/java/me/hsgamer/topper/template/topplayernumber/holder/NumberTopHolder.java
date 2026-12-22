@@ -9,11 +9,10 @@ import me.hsgamer.topper.agent.snapshot.SnapshotHolderAgent;
 import me.hsgamer.topper.agent.storage.StorageAgent;
 import me.hsgamer.topper.agent.update.UpdateAgent;
 import me.hsgamer.topper.data.simple.SimpleDataHolder;
-import me.hsgamer.topper.query.display.number.NumberDisplay;
+import me.hsgamer.topper.query.simple.SimpleQueryDisplay;
 import me.hsgamer.topper.template.topplayernumber.TopPlayerNumberTemplate;
 import me.hsgamer.topper.value.core.ValueProvider;
 import me.hsgamer.topper.value.core.ValueWrapper;
-import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.*;
@@ -23,7 +22,7 @@ public class NumberTopHolder extends SimpleDataHolder<UUID, Double> implements A
 
     private final String name;
     private final Settings settings;
-    private final NumberDisplay<UUID, Double> valueDisplay;
+    private final SimpleQueryDisplay<UUID, Double> valueDisplay;
     private final Notifier<EntryEvent<UUID, Double>> entryNotifier = new Notifier<>();
     private final Notifier<HolderEvent> holderNotifier = new Notifier<>();
     private final StorageAgent<UUID, Double> storageAgent;
@@ -49,30 +48,7 @@ public class NumberTopHolder extends SimpleDataHolder<UUID, Double> implements A
                 break;
         }
 
-        this.valueDisplay = new NumberDisplay<UUID, Double>() {
-            @Override
-            public @NotNull String getDisplayName(@Nullable UUID uuid) {
-                return Optional.ofNullable(uuid).map(template::getName).orElse(settings.displayNullName());
-            }
-
-            @Override
-            public @NotNull String getDisplayKey(@Nullable UUID uuid) {
-                return uuid != null ? uuid.toString() : settings.displayNullUuid();
-            }
-
-            @Override
-            public @NotNull String getDisplayNullValue() {
-                return settings.displayNullValue();
-            }
-
-            @Override
-            public @NotNull String getDisplayValue(@Nullable Double value, @NotNull String formatQuery) {
-                if (formatQuery.isEmpty()) {
-                    formatQuery = settings.defaultValueDisplay();
-                }
-                return super.getDisplayValue(value, formatQuery);
-            }
-        };
+        this.valueDisplay = template.createQueryDisplay(name, settings);
 
         this.storageAgent = new StorageAgent<>(template.getTopManager().buildStorage(name));
         storageAgent.setMaxEntryPerCall(template.getSettings().taskSaveEntryPerTick());
@@ -153,7 +129,7 @@ public class NumberTopHolder extends SimpleDataHolder<UUID, Double> implements A
         return snapshotAgent;
     }
 
-    public NumberDisplay<UUID, Double> getValueDisplay() {
+    public SimpleQueryDisplay<UUID, Double> getValueDisplay() {
         return valueDisplay;
     }
 

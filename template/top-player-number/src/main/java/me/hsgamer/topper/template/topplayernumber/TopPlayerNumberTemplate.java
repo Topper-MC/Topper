@@ -1,13 +1,16 @@
 package me.hsgamer.topper.template.topplayernumber;
 
 import me.hsgamer.topper.agent.core.AgentHolder;
+import me.hsgamer.topper.query.simple.SimpleQueryDisplay;
 import me.hsgamer.topper.storage.core.DataStorage;
 import me.hsgamer.topper.template.topplayernumber.holder.NumberTopHolder;
 import me.hsgamer.topper.template.topplayernumber.manager.TopManager;
 import me.hsgamer.topper.template.topplayernumber.manager.TopQueryManager;
 import me.hsgamer.topper.value.core.ValueProvider;
+import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
+import java.text.DecimalFormat;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -33,6 +36,42 @@ public abstract class TopPlayerNumberTemplate {
     public abstract void logWarning(String message, @Nullable Throwable throwable);
 
     public abstract String getName(UUID uuid);
+
+    public SimpleQueryDisplay<UUID, Double> createQueryDisplay(String name, NumberTopHolder.Settings settings) {
+        ThreadLocal<DecimalFormat> defaultFormat = ThreadLocal.withInitial(() -> new DecimalFormat("#.##"));
+        return new SimpleQueryDisplay<UUID, Double>() {
+            @Override
+            public @NotNull String getDisplayName(@Nullable UUID uuid) {
+                return uuid == null ? settings.displayNullName() : getName(uuid);
+            }
+
+            @Override
+            public @NotNull String getDisplayKey(@Nullable UUID uuid) {
+                return uuid == null ? settings.displayNullUuid() : uuid.toString();
+            }
+
+            @Override
+            public @NotNull String getDisplayValue(@Nullable Double value, @NotNull String formatQuery) {
+                if (value == null) {
+                    return settings.displayNullValue();
+                }
+                if (formatQuery.isEmpty()) {
+                    formatQuery = settings.defaultValueDisplay();
+                }
+                if (formatQuery.equals("raw")) {
+                    return String.valueOf(value);
+                }
+                if (formatQuery.isEmpty()) {
+                    return defaultFormat.get().format(value);
+                }
+                try {
+                    return new DecimalFormat(formatQuery).format(value);
+                } catch (IllegalArgumentException e) {
+                    return "INVALID_FORMAT";
+                }
+            }
+        };
+    }
 
     public void logWarning(String message) {
         logWarning(message, null);

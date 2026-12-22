@@ -41,7 +41,7 @@
         </dependency>
         <dependency>
             <groupId>me.hsgamer</groupId>
-            <artifactId>topper-query-display-number</artifactId>
+            <artifactId>topper-query-simple</artifactId>
             <version>${project.version}</version>
         </dependency>
         <dependency>

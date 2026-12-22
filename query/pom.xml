@@ -17,7 +17,6 @@
         <module>snapshot</module>
         <module>holder</module>
         <module>forward</module>
-        <module>display-number</module>
     </modules>
 
     <name>Topper Query</name>

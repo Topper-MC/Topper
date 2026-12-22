@@ -18,5 +18,6 @@
         <module>snapshot-display-line</module>
         <module>name-provider</module>
         <module>holder-supplier</module>
+        <module>filter-evaluator</module>
     </modules>
 </project>

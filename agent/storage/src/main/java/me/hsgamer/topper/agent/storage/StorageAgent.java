@@ -6,7 +6,6 @@ import org.jetbrains.annotations.Nullable;
 
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.logging.Level;
 import java.util.logging.Logger;
@@ -19,8 +18,7 @@ public class StorageAgent<K, V> implements Runnable {
     private final Queue<Map.Entry<K, ValueWrapper<V>>> queue = new LinkedList<>(); // Value can be null representing removal
     private final AtomicReference<Map<K, ValueWrapper<V>>> storeMap = new AtomicReference<>(new ConcurrentHashMap<>());
     private final AtomicReference<Map<K, ValueWrapper<V>>> savingMap = new AtomicReference<>();
-    private final Object saveMonitor = new Object();
-    private final AtomicBoolean saveLocked = new AtomicBoolean(false);
+    private final AtomicReference<SaveToken> saveLock = new AtomicReference<>(null);
     private int maxEntryPerCall = 10;
     private long nextAttemptAt = 0L;
     private long retryDelayMillis = 5_000L;
@@ -79,26 +77,48 @@ public class StorageAgent<K, V> implements Runnable {
     }
 
     private void save(boolean urgent) {
-        if (urgent) {
-            synchronized (saveMonitor) {
-                saveLocked.set(true);
+        if (!urgent) {
+            SaveToken token = new SaveToken(false);
+            if (!saveLock.compareAndSet(null, token)) {
+                return;
+            }
+            synchronized (token.monitor) {
                 try {
-                    saveInternal(urgent);
+                    if (token.cancelled) {
+                        return;
+                    }
+                    token.started = true;
+                    saveInternal(false);
                 } finally {
-                    saveLocked.set(false);
+                    saveLock.compareAndSet(token, null);
                 }
             }
             return;
         }
-        if (!saveLocked.compareAndSet(false, true)) {
-            return;
-        }
-        synchronized (saveMonitor) {
-            saveLocked.set(true);
-            try {
-                saveInternal(false);
-            } finally {
-                saveLocked.set(false);
+
+        while (true) {
+            SaveToken owner = saveLock.get();
+            if (owner != null) {
+                synchronized (owner.monitor) {
+                    if (!owner.urgent && !owner.started) {
+                        owner.cancelled = true;
+                        saveLock.compareAndSet(owner, null);
+                    }
+                }
+                continue;
+            }
+
+            SaveToken token = new SaveToken(true);
+            if (saveLock.compareAndSet(null, token)) {
+                synchronized (token.monitor) {
+                    try {
+                        token.started = true;
+                        saveInternal(true);
+                    } finally {
+                        saveLock.compareAndSet(token, null);
+                    }
+                }
+                return;
             }
         }
     }
@@ -201,6 +221,17 @@ public class StorageAgent<K, V> implements Runnable {
 
         private ValueWrapper(@Nullable V value) {
             this.value = value;
+        }
+    }
+
+    private static final class SaveToken {
+        private final Object monitor = new Object();
+        private final boolean urgent;
+        private boolean started;
+        private boolean cancelled;
+
+        private SaveToken(boolean urgent) {
+            this.urgent = urgent;
         }
     }
 }

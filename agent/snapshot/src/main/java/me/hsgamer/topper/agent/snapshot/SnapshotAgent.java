@@ -40,7 +40,7 @@ public abstract class SnapshotAgent<K, V> implements Runnable {
         }
 
         List<Map.Entry<K, V>> list = getUrgentSnapshot();
-        Map<K, Integer> map = IntStream.range(0, list.size()).parallel()
+        Map<K, Integer> map = IntStream.range(0, list.size())
                 .mapToObj(i -> new AbstractMap.SimpleImmutableEntry<>(list.get(i).getKey(), i))
                 .collect(Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue));
         Snapshot<K, V> newSnapshot = new Snapshot<>(list, map);

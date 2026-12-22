@@ -1,9 +1,17 @@
 package me.hsgamer.topper.agent.storage;
 
+import me.hsgamer.topper.agent.core.AgentHolder;
+import me.hsgamer.topper.agent.core.EntryEvent;
+import me.hsgamer.topper.agent.core.HolderEvent;
+import me.hsgamer.topper.agent.core.Notifier;
+import me.hsgamer.topper.data.core.DataEntry;
 import me.hsgamer.topper.storage.core.DataStorage;
 import org.junit.jupiter.api.Test;
 
 import java.util.*;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -76,18 +84,154 @@ public class StorageAgentTest {
 
         storage.failCommit = true;
         agent.run();
-        assertEquals(1, storage.modifyCalls);
+        assertEquals(1, storage.modifyCalls.get());
 
         agent.run();
-        assertEquals(1, storage.modifyCalls);
+        assertEquals(1, storage.modifyCalls.get());
+    }
+
+    @Test
+    public void skipsNonUrgentSaveWhileAnotherSaveIsRunning() throws Exception {
+        FakeStorage storage = new FakeStorage();
+        CountDownLatch commitStarted = new CountDownLatch(1);
+        CountDownLatch releaseCommit = new CountDownLatch(1);
+        storage.onCommitEntered = commitStarted;
+        storage.onCommitRelease = releaseCommit;
+
+        StorageAgent<UUID, Double> agent = new StorageAgent<>(storage);
+        UUID first = UUID.randomUUID();
+        UUID second = UUID.randomUUID();
+        agent.scheduleValue(first, 1.0);
+
+        Thread worker = new Thread(agent);
+        worker.start();
+        Thread nonUrgent = null;
+        try {
+            assertTrue(commitStarted.await(5, TimeUnit.SECONDS));
+            agent.scheduleValue(second, 2.0);
+
+            nonUrgent = new Thread(agent);
+            nonUrgent.start();
+            nonUrgent.join(1000);
+            assertFalse(nonUrgent.isAlive(), "non-urgent save should not block while another save is active");
+            assertEquals(1, storage.modifyCalls.get());
+
+            releaseCommit.countDown();
+            worker.join(5000);
+            assertFalse(worker.isAlive());
+        } finally {
+            releaseCommit.countDown();
+            worker.join(5000);
+            if (nonUrgent != null) {
+                nonUrgent.join(5000);
+            }
+        }
+
+        assertEquals(Double.valueOf(1.0), storage.saved.get(first));
+        assertNull(storage.saved.get(second));
+
+        agent.run();
+        assertEquals(Double.valueOf(2.0), storage.saved.get(second));
+        assertEquals(2, storage.modifyCalls.get());
+    }
+
+    @Test
+    public void urgentSaveWaitsForRunningSave() throws Exception {
+        FakeStorage storage = new FakeStorage();
+        CountDownLatch commitStarted = new CountDownLatch(1);
+        CountDownLatch releaseCommit = new CountDownLatch(1);
+        storage.onCommitEntered = commitStarted;
+        storage.onCommitRelease = releaseCommit;
+
+        StorageAgent<UUID, Double> agent = new StorageAgent<>(storage);
+        FakeHolder holder = new FakeHolder();
+        agent.bindTo(holder);
+        UUID first = UUID.randomUUID();
+        UUID second = UUID.randomUUID();
+        agent.scheduleValue(first, 1.0);
+
+        Thread worker = new Thread(agent);
+        worker.start();
+        Thread urgent = new Thread(holder::unregister);
+        try {
+            assertTrue(commitStarted.await(5, TimeUnit.SECONDS));
+            agent.scheduleValue(second, 2.0);
+            urgent.start();
+
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+            while (urgent.getState() != Thread.State.BLOCKED && System.nanoTime() < deadline) {
+                Thread.sleep(5);
+            }
+            assertEquals(Thread.State.BLOCKED, urgent.getState(), "urgent save should wait for the running save");
+            assertEquals(1, storage.modifyCalls.get());
+
+            releaseCommit.countDown();
+            worker.join(5000);
+            urgent.join(5000);
+            assertFalse(worker.isAlive());
+            assertFalse(urgent.isAlive());
+        } finally {
+            releaseCommit.countDown();
+            worker.join(5000);
+            urgent.join(5000);
+        }
+
+        assertEquals(Double.valueOf(1.0), storage.saved.get(first));
+        assertEquals(Double.valueOf(2.0), storage.saved.get(second));
+        assertEquals(2, storage.modifyCalls.get());
+    }
+
+    private static final class FakeHolder implements AgentHolder<UUID, Double> {
+        private final Notifier<EntryEvent<UUID, Double>> entryNotifier = new Notifier<>();
+        private final Notifier<HolderEvent> holderNotifier = new Notifier<>();
+
+        @Override
+        public Notifier<EntryEvent<UUID, Double>> getEntryNotifier() {
+            return entryNotifier;
+        }
+
+        @Override
+        public Notifier<HolderEvent> getHolderNotifier() {
+            return holderNotifier;
+        }
+
+        @Override
+        public Double getDefaultValue() {
+            return null;
+        }
+
+        @Override
+        public DataEntry<UUID, Double> getOrCreateEntry(UUID key) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public Optional<DataEntry<UUID, Double>> getEntry(UUID key) {
+            return Optional.empty();
+        }
+
+        @Override
+        public void removeEntry(UUID key) {
+        }
+
+        @Override
+        public Map<UUID, DataEntry<UUID, Double>> getEntryMap() {
+            return Collections.emptyMap();
+        }
+
+        @Override
+        public void clear() {
+        }
     }
 
     private static final class FakeStorage implements DataStorage<UUID, Double> {
         final Map<UUID, Double> saved = new HashMap<>();
-        boolean failCommit = false;
-        boolean rolledBack = false;
-        int lastBatchSize = -1;
-        int modifyCalls = 0;
+        final AtomicInteger modifyCalls = new AtomicInteger();
+        volatile boolean failCommit = false;
+        volatile boolean rolledBack = false;
+        volatile int lastBatchSize = -1;
+        volatile CountDownLatch onCommitEntered;
+        volatile CountDownLatch onCommitRelease;
 
         @Override
         public Map<UUID, Double> load() {
@@ -101,7 +245,7 @@ public class StorageAgentTest {
 
         @Override
         public Optional<Modifier<UUID, Double>> modify() {
-            modifyCalls++;
+            modifyCalls.incrementAndGet();
             return Optional.of(new Modifier<UUID, Double>() {
                 private final Map<UUID, Double> pending = new HashMap<>();
 
@@ -118,6 +262,19 @@ public class StorageAgentTest {
 
                 @Override
                 public void commit() {
+                    CountDownLatch entered = onCommitEntered;
+                    if (entered != null) {
+                        entered.countDown();
+                    }
+                    CountDownLatch release = onCommitRelease;
+                    if (release != null) {
+                        try {
+                            release.await();
+                        } catch (InterruptedException e) {
+                            Thread.currentThread().interrupt();
+                            throw new IllegalStateException(e);
+                        }
+                    }
                     if (failCommit) {
                         throw new IllegalStateException("commit failed");
                     }

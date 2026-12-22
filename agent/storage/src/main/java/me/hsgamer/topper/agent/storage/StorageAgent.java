@@ -6,9 +6,8 @@ import org.jetbrains.annotations.Nullable;
 
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
-import java.util.concurrent.locks.ReentrantLock;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import java.util.stream.Collectors;
@@ -17,10 +16,11 @@ public class StorageAgent<K, V> implements Runnable {
     private static final Logger LOGGER = Logger.getLogger(StorageAgent.class.getSimpleName());
 
     private final DataStorage<K, V> storage;
-    private final Queue<Map.Entry<K, ValueWrapper<V>>> queue = new ConcurrentLinkedQueue<>(); // Value can be null representing removal
+    private final Queue<Map.Entry<K, ValueWrapper<V>>> queue = new LinkedList<>(); // Value can be null representing removal
     private final AtomicReference<Map<K, ValueWrapper<V>>> storeMap = new AtomicReference<>(new ConcurrentHashMap<>());
     private final AtomicReference<Map<K, ValueWrapper<V>>> savingMap = new AtomicReference<>();
-    private final ReentrantLock saveLock = new ReentrantLock();
+    private final Object saveMonitor = new Object();
+    private final AtomicBoolean saveLocked = new AtomicBoolean(false);
     private int maxEntryPerCall = 10;
     private long nextAttemptAt = 0L;
     private long retryDelayMillis = 5_000L;
@@ -80,70 +80,85 @@ public class StorageAgent<K, V> implements Runnable {
 
     private void save(boolean urgent) {
         if (urgent) {
-            saveLock.lock();
-        } else if (!saveLock.tryLock()) {
+            synchronized (saveMonitor) {
+                saveLocked.set(true);
+                try {
+                    saveInternal(urgent);
+                } finally {
+                    saveLocked.set(false);
+                }
+            }
+            return;
+        }
+        if (!saveLocked.compareAndSet(false, true)) {
+            return;
+        }
+        synchronized (saveMonitor) {
+            saveLocked.set(true);
+            try {
+                saveInternal(false);
+            } finally {
+                saveLocked.set(false);
+            }
+        }
+    }
+
+    private void saveInternal(boolean urgent) {
+        if (!urgent && System.currentTimeMillis() < nextAttemptAt) {
             return;
         }
 
+        storeMap.getAndSet(new ConcurrentHashMap<>())
+                .forEach((key, value) -> queue.add(new AbstractMap.SimpleEntry<>(key, value)));
+
+        Map<K, ValueWrapper<V>> map = savingMap.updateAndGet(old -> old == null ? new HashMap<>() : old);
+
+        while (urgent || maxEntryPerCall <= 0 || map.size() < maxEntryPerCall) {
+            Map.Entry<K, ValueWrapper<V>> entry = queue.poll();
+            if (entry == null) {
+                break;
+            }
+            map.put(entry.getKey(), entry.getValue());
+        }
+
+        if (map.isEmpty()) {
+            savingMap.set(null);
+            onSuccess();
+            return;
+        }
+
+        Set<K> removeKeys = new HashSet<>();
+        Map<K, V> finalMap = map.entrySet()
+                .stream()
+                .filter(entry -> {
+                    V value = entry.getValue().value;
+                    if (value == null) {
+                        removeKeys.add(entry.getKey());
+                        return false;
+                    }
+                    return true;
+                })
+                .collect(Collectors.toMap(Map.Entry::getKey, entry -> entry.getValue().value));
+
+
+        Optional<DataStorage.Modifier<K, V>> optionalModifier = storage.modify();
+        if (!optionalModifier.isPresent()) {
+            onFailure(null);
+            return;
+        }
+
+        DataStorage.Modifier<K, V> modifier = optionalModifier.get();
         try {
-            if (!urgent && System.currentTimeMillis() < nextAttemptAt) {
-                return;
+            modifier.save(finalMap);
+            if (!removeKeys.isEmpty()) {
+                modifier.remove(removeKeys);
             }
-
-            storeMap.getAndSet(new ConcurrentHashMap<>())
-                    .forEach((key, value) -> queue.add(new AbstractMap.SimpleEntry<>(key, value)));
-
-            Map<K, ValueWrapper<V>> map = savingMap.updateAndGet(old -> old == null ? new HashMap<>() : old);
-
-            while (urgent || maxEntryPerCall <= 0 || map.size() < maxEntryPerCall) {
-                Map.Entry<K, ValueWrapper<V>> entry = queue.poll();
-                if (entry == null) {
-                    break;
-                }
-                map.put(entry.getKey(), entry.getValue());
-            }
-
-            if (map.isEmpty()) {
-                savingMap.set(null);
-                onSuccess();
-                return;
-            }
-
-            Set<K> removeKeys = new HashSet<>();
-            Map<K, V> finalMap = map.entrySet()
-                    .stream()
-                    .filter(entry -> {
-                        V value = entry.getValue().value;
-                        if (value == null) {
-                            removeKeys.add(entry.getKey());
-                            return false;
-                        }
-                        return true;
-                    })
-                    .collect(Collectors.toMap(Map.Entry::getKey, entry -> entry.getValue().value));
-
-
-            Optional<DataStorage.Modifier<K, V>> optionalModifier = storage.modify();
-            if (!optionalModifier.isPresent()) {
-                onFailure(null);
-                return;
-            }
-
-            DataStorage.Modifier<K, V> modifier = optionalModifier.get();
-            try {
-                modifier.save(finalMap);
-                if (!removeKeys.isEmpty()) {
-                    modifier.remove(removeKeys);
-                }
-                modifier.commit();
-                savingMap.set(null);
-                onSuccess();
-            } catch (Throwable t) {
-                onFailure(t);
-                modifier.rollback();
-            }
-        } finally {
-            saveLock.unlock();
+            modifier.commit();
+            savingMap.set(null);
+            onSuccess();
+        } catch (Throwable t) {
+            onFailure(t);
+            modifier.rollback();
         }
     }
 

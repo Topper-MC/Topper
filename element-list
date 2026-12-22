@@ -5,7 +5,6 @@ me.hsgamer.topper.agent.update
 me.hsgamer.topper.data.core
 me.hsgamer.topper.data.simple
 me.hsgamer.topper.query.core
-me.hsgamer.topper.query.display.number
 me.hsgamer.topper.query.forward
 me.hsgamer.topper.query.holder
 me.hsgamer.topper.query.simple
@@ -20,6 +19,7 @@ me.hsgamer.topper.storage.sql.converter
 me.hsgamer.topper.storage.sql.core
 me.hsgamer.topper.storage.sql.mysql
 me.hsgamer.topper.storage.sql.sqlite
+me.hsgamer.topper.template.displaynumber
 me.hsgamer.topper.template.filterevaluator
 me.hsgamer.topper.template.holdersupplier
 me.hsgamer.topper.template.nameprovider

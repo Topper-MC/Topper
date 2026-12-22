@@ -10,17 +10,14 @@ import java.util.StringJoiner;
 import java.util.function.BiFunction;
 import java.util.function.Function;
 import java.util.function.Supplier;
-import java.util.regex.Pattern;
 
 public class ComplexFlatValueConverter<T> implements FlatValueConverter<T> {
     private final String stringSeparator;
-    private final Pattern separatorPattern;
     private final List<Entry<T>> entries;
     private final Supplier<T> constructor;
 
     private ComplexFlatValueConverter(String stringSeparator, List<Entry<T>> entries, Supplier<T> constructor) {
         this.stringSeparator = stringSeparator;
-        this.separatorPattern = Pattern.compile(Pattern.quote(stringSeparator));
         this.entries = entries;
         this.constructor = constructor;
     }
@@ -41,7 +38,7 @@ public class ComplexFlatValueConverter<T> implements FlatValueConverter<T> {
 
     @Override
     public @Nullable T fromString(@NotNull String value) {
-        String[] values = separatorPattern.split(value, -1);
+        String[] values = split(value);
         if (values.length != entries.size()) {
             return null;
         }
@@ -55,6 +52,26 @@ public class ComplexFlatValueConverter<T> implements FlatValueConverter<T> {
             instance = entry.setter.apply(instance, objectValue);
         }
         return instance;
+    }
+
+    private String[] split(String value) {
+        if (stringSeparator.isEmpty()) {
+            String[] characters = new String[value.length() + 1];
+            for (int i = 0; i < value.length(); i++) {
+                characters[i] = String.valueOf(value.charAt(i));
+            }
+            characters[value.length()] = "";
+            return characters;
+        }
+        List<String> values = new ArrayList<>();
+        int start = 0;
+        int index;
+        while ((index = value.indexOf(stringSeparator, start)) >= 0) {
+            values.add(value.substring(start, index));
+            start = index + stringSeparator.length();
+        }
+        values.add(value.substring(start));
+        return values.toArray(new String[0]);
     }
 
     private static class Entry<T> {

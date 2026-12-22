@@ -4,12 +4,9 @@ import me.hsgamer.topper.agent.snapshot.SnapshotAgent;
 import me.hsgamer.topper.query.simple.SimpleQueryDisplay;
 
 import java.util.Map;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
+import java.util.function.Function;
 
 public interface SnapshotDisplayLine<K, V> {
-    Pattern VALUE_PLACEHOLDER_PATTERN = Pattern.compile("\\{value(?:_(.*))?}");
-
     SimpleQueryDisplay<K, V> getDisplay();
 
     SnapshotAgent<K, V> getSnapshotAgent();
@@ -27,15 +24,35 @@ public interface SnapshotDisplayLine<K, V> {
                 .replace("{name}", display.getDisplayName(entry == null ? null : entry.getKey()));
 
         V value = entry == null ? null : entry.getValue();
-        Matcher matcher = VALUE_PLACEHOLDER_PATTERN.matcher(line);
-        while (matcher.find()) {
-            String formatType = matcher.group(1);
-            if (formatType == null) {
-                formatType = "";
-            }
-            line = line.replace(matcher.group(), display.getDisplayValue(value, formatType));
-        }
+        return replaceValuePlaceholders(line, formatType -> display.getDisplayValue(value, formatType));
+    }
 
-        return line;
+    static String replaceValuePlaceholders(String line, Function<String, String> valueReplacer) {
+        StringBuilder builder = new StringBuilder(line.length());
+        int cursor = 0;
+        while (cursor < line.length()) {
+            int open = line.indexOf("{value", cursor);
+            if (open < 0) {
+                builder.append(line, cursor, line.length());
+                break;
+            }
+            int formatStart = open + "{value".length();
+            int close = line.indexOf('}', formatStart);
+            if (close < 0) {
+                builder.append(line, cursor, line.length());
+                break;
+            }
+            boolean emptyFormat = close == formatStart;
+            if (!emptyFormat && line.charAt(formatStart) != '_') {
+                builder.append(line, cursor, formatStart);
+                cursor = formatStart;
+                continue;
+            }
+            builder.append(line, cursor, open);
+            String formatType = emptyFormat ? "" : line.substring(formatStart + 1, close);
+            builder.append(valueReplacer.apply(formatType));
+            cursor = close + 1;
+        }
+        return builder.toString();
     }
 }

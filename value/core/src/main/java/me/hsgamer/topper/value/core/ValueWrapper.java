@@ -7,6 +7,8 @@ import java.util.Optional;
 import java.util.function.BiConsumer;
 
 public final class ValueWrapper<T> {
+    @SuppressWarnings("rawtypes")
+    private static final ValueWrapper NOT_HANDLED = new ValueWrapper<>(State.NOT_HANDLED, null, "", null);
     public final @NotNull State state;
     public final @Nullable T value;
     public final @NotNull String errorMessage;
@@ -24,7 +26,8 @@ public final class ValueWrapper<T> {
     }
 
     public static <T> ValueWrapper<T> notHandled() {
-        return new ValueWrapper<>(State.NOT_HANDLED, null, "", null);
+        //noinspection unchecked
+        return (ValueWrapper<T>) NOT_HANDLED;
     }
 
     public static <T> ValueWrapper<T> error(@NotNull String errorMessage) {

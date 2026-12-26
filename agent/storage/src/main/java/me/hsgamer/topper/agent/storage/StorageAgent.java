@@ -5,18 +5,17 @@ import me.hsgamer.topper.storage.core.DataStorage;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.*;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.logging.Level;
 import java.util.logging.Logger;
-import java.util.stream.Collectors;
 
 public class StorageAgent<K, V> implements Runnable {
     private static final Logger LOGGER = Logger.getLogger(StorageAgent.class.getSimpleName());
 
     private final DataStorage<K, V> storage;
-    private final Queue<Map.Entry<K, ValueWrapper<V>>> queue = new LinkedList<>(); // Value can be null representing removal
-    private final AtomicReference<Map<K, ValueWrapper<V>>> storeMap = new AtomicReference<>(new ConcurrentHashMap<>());
+    private final Queue<Map.Entry<K, ValueWrapper<V>>> queue = new ArrayDeque<>(); // Value can be null representing removal
+    private final Object storeMonitor = new Object();
+    private Map<K, ValueWrapper<V>> storeMap = new HashMap<>();
     private final AtomicReference<Map<K, ValueWrapper<V>>> savingMap = new AtomicReference<>();
     private final AtomicReference<SaveToken> saveLock = new AtomicReference<>(null);
     private int maxEntryPerCall = 10;
@@ -128,10 +127,20 @@ public class StorageAgent<K, V> implements Runnable {
             return;
         }
 
-        storeMap.getAndSet(new ConcurrentHashMap<>())
-                .forEach((key, value) -> queue.add(new AbstractMap.SimpleEntry<>(key, value)));
+        Map<K, ValueWrapper<V>> pending;
+        synchronized (storeMonitor) {
+            pending = storeMap;
+            storeMap = new HashMap<>();
+        }
+        for (Map.Entry<K, ValueWrapper<V>> entry : pending.entrySet()) {
+            queue.add(new AbstractMap.SimpleEntry<>(entry.getKey(), entry.getValue()));
+        }
 
-        Map<K, ValueWrapper<V>> map = savingMap.updateAndGet(old -> old == null ? new HashMap<>() : old);
+        Map<K, ValueWrapper<V>> map = savingMap.get();
+        if (map == null) {
+            map = new HashMap<>();
+            savingMap.set(map);
+        }
 
         while (urgent || maxEntryPerCall <= 0 || map.size() < maxEntryPerCall) {
             Map.Entry<K, ValueWrapper<V>> entry = queue.poll();
@@ -148,17 +157,15 @@ public class StorageAgent<K, V> implements Runnable {
         }
 
         Set<K> removeKeys = new HashSet<>();
-        Map<K, V> finalMap = map.entrySet()
-                .stream()
-                .filter(entry -> {
-                    V value = entry.getValue().value;
-                    if (value == null) {
-                        removeKeys.add(entry.getKey());
-                        return false;
-                    }
-                    return true;
-                })
-                .collect(Collectors.toMap(Map.Entry::getKey, entry -> entry.getValue().value));
+        Map<K, V> finalMap = new HashMap<>(map.size());
+        for (Map.Entry<K, ValueWrapper<V>> entry : map.entrySet()) {
+            V value = entry.getValue().value;
+            if (value == null) {
+                removeKeys.add(entry.getKey());
+            } else {
+                finalMap.put(entry.getKey(), value);
+            }
+        }
 
 
         Optional<DataStorage.Modifier<K, V>> optionalModifier = storage.modify();
@@ -183,7 +190,9 @@ public class StorageAgent<K, V> implements Runnable {
     }
 
     protected void scheduleValue(K key, @Nullable V value) {
-        storeMap.get().put(key, new ValueWrapper<>(value));
+        synchronized (storeMonitor) {
+            storeMap.put(key, new ValueWrapper<>(value));
+        }
     }
 
     private void onFailure(@Nullable Throwable t) {

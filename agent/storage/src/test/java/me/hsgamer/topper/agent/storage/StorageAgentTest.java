@@ -181,6 +181,39 @@ public class StorageAgentTest {
         assertEquals(2, storage.modifyCalls.get());
     }
 
+    @Test
+    public void concurrentSchedulingDoesNotLoseUpdates() throws Exception {
+        FakeStorage storage = new FakeStorage();
+        StorageAgent<UUID, Double> agent = new StorageAgent<>(storage);
+        agent.setRetryDelayMillis(0);
+        agent.setMaxEntryPerCall(0);
+        int count = 2000;
+        List<UUID> ids = new ArrayList<>(count);
+        for (int i = 0; i < count; i++) {
+            ids.add(UUID.randomUUID());
+        }
+
+        Thread scheduler = new Thread(() -> {
+            for (int i = 0; i < count; i++) {
+                agent.scheduleValue(ids.get(i), (double) i);
+            }
+        });
+        Thread saver = new Thread(() -> {
+            while (scheduler.isAlive()) {
+                agent.run();
+            }
+        });
+        scheduler.start();
+        saver.start();
+        scheduler.join(5000);
+        saver.join(5000);
+        assertFalse(scheduler.isAlive());
+        assertFalse(saver.isAlive());
+
+        agent.run();
+        assertEquals(count, storage.saved.size());
+    }
+
     private static final class FakeHolder implements AgentHolder<UUID, Double> {
         private final Notifier<EntryEvent<UUID, Double>> entryNotifier = new Notifier<>();
         private final Notifier<HolderEvent> holderNotifier = new Notifier<>();

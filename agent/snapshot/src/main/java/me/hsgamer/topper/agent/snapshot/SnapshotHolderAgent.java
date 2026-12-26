@@ -5,6 +5,8 @@ import me.hsgamer.topper.data.core.DataEntry;
 import me.hsgamer.topper.data.core.DataHolder;
 
 import java.util.AbstractMap;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Predicate;
@@ -46,6 +48,19 @@ public class SnapshotHolderAgent<K, V> extends SnapshotAgent<K, V> {
             stream = stream.filter(entry -> dataFilter.test(entry.getValue()));
         }
         return stream.map(entry -> new AbstractMap.SimpleImmutableEntry<>(entry.getKey(), entry.getValue().getValue()));
+    }
+
+    @Override
+    protected List<Map.Entry<K, V>> getDataList() {
+        Map<K, DataEntry<K, V>> entryMap = holder.getEntryMap();
+        List<Map.Entry<K, V>> list = new ArrayList<>(entryMap.size());
+        for (Map.Entry<K, DataEntry<K, V>> entry : entryMap.entrySet()) {
+            DataEntry<K, V> dataEntry = entry.getValue();
+            if (dataFilter == null || dataFilter.test(dataEntry)) {
+                list.add(new AbstractMap.SimpleImmutableEntry<>(entry.getKey(), dataEntry.getValue()));
+            }
+        }
+        return list;
     }
 
     @Override

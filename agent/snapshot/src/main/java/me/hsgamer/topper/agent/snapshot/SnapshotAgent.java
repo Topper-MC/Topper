@@ -16,6 +16,10 @@ public abstract class SnapshotAgent<K, V> implements Runnable {
 
     protected abstract Stream<Map.Entry<K, V>> getDataStream();
 
+    protected List<Map.Entry<K, V>> getDataList() {
+        return getDataStream().collect(Collectors.toList());
+    }
+
     protected abstract boolean needUpdate();
 
     public void bindTo(AgentHolder<K, V> holder) {
@@ -57,11 +61,11 @@ public abstract class SnapshotAgent<K, V> implements Runnable {
     }
 
     public List<Map.Entry<K, V>> getUrgentSnapshot() {
-        Stream<Map.Entry<K, V>> stream = getDataStream();
+        List<Map.Entry<K, V>> list = getDataList();
         if (comparator != null) {
-            stream = stream.sorted(Map.Entry.comparingByValue(comparator));
+            Collections.sort(list, Map.Entry.comparingByValue(comparator));
         }
-        return stream.collect(Collectors.toList());
+        return list;
     }
 
     public Snapshot<K, V> getSnapshot() {

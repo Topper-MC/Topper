@@ -118,6 +118,7 @@ public class SqlDataStorageSupplierTest {
         AtomicInteger closes = new AtomicInteger();
         client.connection = plainConnection(closes);
         DataStorage<String, String> storage = supplier(client).getStorage("test", CONVERTER, CONVERTER);
+        storage.onRegister();
 
         assertTrue(storage.load().isEmpty());
         assertTrue(storage.load().isEmpty());
@@ -129,6 +130,27 @@ public class SqlDataStorageSupplierTest {
         assertEquals(0, closes.get());
 
         storage.onUnregister();
+        assertEquals(1, closes.get());
+    }
+
+    @Test
+    public void sharesPooledConnectionsAcrossStorages() {
+        CountingClient client = new CountingClient();
+        client.fail = false;
+        AtomicInteger closes = new AtomicInteger();
+        client.connection = plainConnection(closes);
+        SqlDataStorageSupplier supplier = supplier(client);
+        DataStorage<String, String> first = supplier.getStorage("first", CONVERTER, CONVERTER);
+        DataStorage<String, String> second = supplier.getStorage("second", CONVERTER, CONVERTER);
+
+        first.onRegister();
+        second.onRegister();
+        assertTrue(first.load().isEmpty());
+        assertTrue(second.load().isEmpty());
+        assertEquals(1, client.connections.get());
+
+        first.onUnregister();
+        second.onUnregister();
         assertEquals(1, closes.get());
     }
 

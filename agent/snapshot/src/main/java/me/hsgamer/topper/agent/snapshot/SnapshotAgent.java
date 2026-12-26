@@ -57,7 +57,7 @@ public abstract class SnapshotAgent<K, V> implements Runnable {
     public List<Map.Entry<K, V>> getUrgentSnapshot() {
         List<Map.Entry<K, V>> list = getDataList();
         if (comparator != null) {
-            Collections.sort(list, Map.Entry.comparingByValue(comparator));
+            list.sort(Map.Entry.comparingByValue(comparator));
         }
         return list;
     }

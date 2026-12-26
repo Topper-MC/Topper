@@ -14,7 +14,7 @@ public class StorageAgent<K, V> implements Runnable {
 
     private final DataStorage<K, V> storage;
     private final Object storeMonitor = new Object();
-    private Map<K, ValueWrapper<V>> storeMap = new HashMap<>();
+    private final Map<K, ValueWrapper<V>> storeMap = new HashMap<>();
     private final AtomicReference<Map<K, ValueWrapper<V>>> savingMap = new AtomicReference<>();
     private final AtomicReference<SaveToken> saveLock = new AtomicReference<>(null);
     private int maxEntryPerCall = 10;

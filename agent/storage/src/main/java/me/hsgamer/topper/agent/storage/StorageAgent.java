@@ -13,7 +13,6 @@ public class StorageAgent<K, V> implements Runnable {
     private static final Logger LOGGER = Logger.getLogger(StorageAgent.class.getSimpleName());
 
     private final DataStorage<K, V> storage;
-    private final Queue<Map.Entry<K, ValueWrapper<V>>> queue = new ArrayDeque<>(); // Value can be null representing removal
     private final Object storeMonitor = new Object();
     private Map<K, ValueWrapper<V>> storeMap = new HashMap<>();
     private final AtomicReference<Map<K, ValueWrapper<V>>> savingMap = new AtomicReference<>();
@@ -127,27 +126,19 @@ public class StorageAgent<K, V> implements Runnable {
             return;
         }
 
-        Map<K, ValueWrapper<V>> pending;
-        synchronized (storeMonitor) {
-            pending = storeMap;
-            storeMap = new HashMap<>();
-        }
-        for (Map.Entry<K, ValueWrapper<V>> entry : pending.entrySet()) {
-            queue.add(new AbstractMap.SimpleEntry<>(entry.getKey(), entry.getValue()));
-        }
-
         Map<K, ValueWrapper<V>> map = savingMap.get();
         if (map == null) {
             map = new HashMap<>();
             savingMap.set(map);
         }
 
-        while (urgent || maxEntryPerCall <= 0 || map.size() < maxEntryPerCall) {
-            Map.Entry<K, ValueWrapper<V>> entry = queue.poll();
-            if (entry == null) {
-                break;
+        synchronized (storeMonitor) {
+            Iterator<Map.Entry<K, ValueWrapper<V>>> iterator = storeMap.entrySet().iterator();
+            while (iterator.hasNext() && (urgent || maxEntryPerCall <= 0 || map.size() < maxEntryPerCall)) {
+                Map.Entry<K, ValueWrapper<V>> entry = iterator.next();
+                map.put(entry.getKey(), entry.getValue());
+                iterator.remove();
             }
-            map.put(entry.getKey(), entry.getValue());
         }
 
         if (map.isEmpty()) {

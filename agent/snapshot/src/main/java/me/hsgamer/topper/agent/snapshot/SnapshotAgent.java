@@ -6,19 +6,13 @@ import me.hsgamer.topper.agent.core.Notifier;
 
 import java.util.*;
 import java.util.concurrent.atomic.AtomicReference;
-import java.util.stream.Collectors;
-import java.util.stream.Stream;
 
 public abstract class SnapshotAgent<K, V> implements Runnable {
     private final AtomicReference<Snapshot<K, V>> snapshot = new AtomicReference<>(Snapshot.empty());
     private final Notifier<SnapshotChange<K, V>> changeNotifier = new Notifier<>();
     private Comparator<V> comparator;
 
-    protected abstract Stream<Map.Entry<K, V>> getDataStream();
-
-    protected List<Map.Entry<K, V>> getDataList() {
-        return getDataStream().collect(Collectors.toList());
-    }
+    protected abstract List<Map.Entry<K, V>> getDataList();
 
     protected abstract boolean needUpdate();
 

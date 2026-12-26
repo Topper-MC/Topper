@@ -3,7 +3,6 @@ package me.hsgamer.topper.agent.snapshot;
 import org.junit.jupiter.api.Test;
 
 import java.util.*;
-import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -47,8 +46,8 @@ public class SnapshotAgentTest {
         private boolean dirty = true;
 
         @Override
-        protected Stream<Map.Entry<String, Integer>> getDataStream() {
-            return data.stream();
+        protected List<Map.Entry<String, Integer>> getDataList() {
+            return new ArrayList<>(data);
         }
 
         @Override

@@ -78,7 +78,7 @@ public abstract class FlatDataStorage<F, K, V> implements DataStorage<K, V> {
     public Optional<Modifier<K, V>> modify() {
         checkFile();
         return Optional.of(new Modifier<K, V>() {
-            private final List<Runnable> runnableList = new LinkedList<>();
+            private final List<Runnable> runnableList = new ArrayList<>();
 
             @Override
             public void save(Map<K, V> map) {

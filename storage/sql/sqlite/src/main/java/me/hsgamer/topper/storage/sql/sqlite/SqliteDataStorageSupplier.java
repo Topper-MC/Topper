@@ -22,7 +22,8 @@ public class SqliteDataStorageSupplier extends SqlDataStorageSupplier {
     // ON CONFLICT ... DO UPDATE was added in SQLite 3.24.0
     private static final int UPSERT_MIN_MAJOR = 3;
     private static final int UPSERT_MIN_MINOR = 24;
-    private Boolean upsertSupported;
+    private volatile Boolean upsertSupported;
+    private volatile Boolean singleThread;
 
     public SqliteDataStorageSupplier(File baseHolder, SqlDatabaseSetting databaseSetting, Function<Setting, SqlClient<?>> clientFunction) {
         super(new SqliteFileDriver(baseHolder), databaseSetting, clientFunction);
@@ -37,7 +38,35 @@ public class SqliteDataStorageSupplier extends SqlDataStorageSupplier {
 
     @Override
     protected boolean isSingleThread() {
-        return true;
+        Boolean result = singleThread;
+        if (result == null) {
+            synchronized (this) {
+                result = singleThread;
+                if (result == null) {
+                    result = determineSingleThread();
+                    singleThread = result;
+                }
+            }
+        }
+        return result;
+    }
+
+    private boolean determineSingleThread() {
+        try (Connection connection = client.getConnection()) {
+            String journalMode = StatementBuilder.create(connection)
+                    .setStatement("PRAGMA journal_mode;")
+                    .query(resultSet -> resultSet.next() ? resultSet.getString(1) : null);
+            if (!"wal".equalsIgnoreCase(journalMode)) {
+                return true;
+            }
+            Integer busyTimeout = StatementBuilder.create(connection)
+                    .setStatement("PRAGMA busy_timeout;")
+                    .query(resultSet -> resultSet.next() ? resultSet.getInt(1) : 0);
+            return busyTimeout == null || busyTimeout <= 0;
+        } catch (SQLException | RuntimeException e) {
+            logger.log(Level.WARNING, "Cannot verify SQLite WAL/busy_timeout; keeping the single lock", e);
+            return true;
+        }
     }
 
     @Override
@@ -46,10 +75,17 @@ public class SqliteDataStorageSupplier extends SqlDataStorageSupplier {
     }
 
     private boolean isUpsertSupported() {
-        if (upsertSupported == null) {
-            upsertSupported = queryUpsertSupport();
+        Boolean result = upsertSupported;
+        if (result == null) {
+            synchronized (this) {
+                result = upsertSupported;
+                if (result == null) {
+                    result = queryUpsertSupport();
+                    upsertSupported = result;
+                }
+            }
         }
-        return upsertSupported;
+        return result;
     }
 
     private boolean queryUpsertSupport() {

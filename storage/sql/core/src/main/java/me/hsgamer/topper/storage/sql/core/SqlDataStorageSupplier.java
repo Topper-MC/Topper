@@ -76,10 +76,43 @@ public abstract class SqlDataStorageSupplier {
 
     public <K, V> DataStorage<K, V> getStorage(String name, SqlValueConverter<K> keyConverter, SqlValueConverter<V> valueConverter, StorageOptions options) {
         return new DataStorage<K, V>() {
+            private final Lock connectionLock = new ReentrantLock();
+            private Connection connection;
+
+            private Connection getPersistentConnection() throws SQLException {
+                Connection current = connection;
+                if (current != null) {
+                    try {
+                        if (!current.isClosed()) {
+                            return current;
+                        }
+                    } catch (SQLException ignored) {
+                        // fall through to close and reconnect
+                    }
+                    closePersistentConnection();
+                }
+                connection = client.getConnection();
+                return connection;
+            }
+
+            private void closePersistentConnection() {
+                Connection current = connection;
+                connection = null;
+                if (current != null) {
+                    try {
+                        current.close();
+                    } catch (SQLException e) {
+                        logger.log(Level.FINE, "Failed to close connection", e);
+                    }
+                }
+            }
+
             @Override
             public Map<K, V> load() {
                 lock();
-                try (Connection connection = client.getConnection()) {
+                connectionLock.lock();
+                try {
+                    Connection connection = getPersistentConnection();
                     return StatementBuilder.create(connection)
                             .setStatement("SELECT * FROM `" + name + "`;")
                             .query(resultSet -> {
@@ -94,9 +127,11 @@ public abstract class SqlDataStorageSupplier {
                                 return map;
                             });
                 } catch (SQLException e) {
+                    closePersistentConnection();
                     logger.log(Level.SEVERE, "Failed to load holder", e);
                     return Collections.emptyMap();
                 } finally {
+                    connectionLock.unlock();
                     unlock();
                 }
             }
@@ -104,7 +139,9 @@ public abstract class SqlDataStorageSupplier {
             @Override
             public Optional<V> load(K key) {
                 lock();
-                try (Connection connection = client.getConnection()) {
+                connectionLock.lock();
+                try {
+                    Connection connection = getPersistentConnection();
                     String[] keyColumns = keyConverter.getSqlColumns();
                     Object[] keyValues = keyConverter.toSqlValues(key);
 
@@ -127,9 +164,11 @@ public abstract class SqlDataStorageSupplier {
                                     : Optional.empty()
                             );
                 } catch (SQLException e) {
+                    closePersistentConnection();
                     logger.log(Level.SEVERE, "Failed to load holder", e);
                     return Optional.empty();
                 } finally {
+                    connectionLock.unlock();
                     unlock();
                 }
             }
@@ -137,7 +176,9 @@ public abstract class SqlDataStorageSupplier {
             @Override
             public Collection<K> keys() {
                 lock();
-                try (Connection connection = client.getConnection()) {
+                connectionLock.lock();
+                try {
+                    Connection connection = getPersistentConnection();
                     String columnQuery = Arrays.stream(keyConverter.getSqlColumns())
                             .map(s -> "`" + s + "`")
                             .collect(Collectors.joining(", "));
@@ -145,9 +186,11 @@ public abstract class SqlDataStorageSupplier {
                             .setStatement("SELECT " + columnQuery + " FROM `" + name + "`;")
                             .queryList(keyConverter::fromSqlResultSet);
                 } catch (SQLException e) {
+                    closePersistentConnection();
                     logger.log(Level.SEVERE, "Failed to load holder", e);
                     return Collections.emptyList();
                 } finally {
+                    connectionLock.unlock();
                     unlock();
                 }
             }
@@ -155,8 +198,10 @@ public abstract class SqlDataStorageSupplier {
             @Override
             public Optional<Modifier<K, V>> modify() {
                 lock();
+                connectionLock.lock();
+                boolean handedOff = false;
                 try {
-                    Connection connection = client.getConnection();
+                    Connection connection = getPersistentConnection();
                     connection.setAutoCommit(false);
                     Modifier<K, V> modifier = new Modifier<K, V>() {
                         @Override
@@ -208,16 +253,21 @@ public abstract class SqlDataStorageSupplier {
 
                         private boolean closed = false;
 
-                        private void close() {
+                        private void release(boolean closeConnection) {
                             if (closed) {
                                 return;
                             }
                             closed = true;
-                            try {
-                                connection.close();
-                            } catch (SQLException e) {
-                                logger.log(Level.FINE, "Failed to close connection", e);
+                            if (closeConnection) {
+                                closePersistentConnection();
+                            } else {
+                                try {
+                                    connection.setAutoCommit(true);
+                                } catch (SQLException e) {
+                                    closePersistentConnection();
+                                }
                             }
+                            connectionLock.unlock();
                             unlock();
                         }
 
@@ -226,10 +276,10 @@ public abstract class SqlDataStorageSupplier {
                             try {
                                 connection.commit();
                             } catch (SQLException e) {
-                                close();
+                                release(true);
                                 throw new IllegalStateException("Failed to commit", e);
                             }
-                            close();
+                            release(false);
                         }
 
                         @Override
@@ -242,22 +292,30 @@ public abstract class SqlDataStorageSupplier {
                             } catch (SQLException e) {
                                 logger.log(Level.FINE, "Failed to rollback", e);
                             } finally {
-                                close();
+                                release(true);
                             }
                         }
                     };
+                    handedOff = true;
                     return Optional.of(modifier);
                 } catch (SQLException e) {
+                    closePersistentConnection();
                     logger.log(Level.SEVERE, "Failed to get connection", e);
-                    unlock();
                     return Optional.empty();
+                } finally {
+                    if (!handedOff) {
+                        connectionLock.unlock();
+                        unlock();
+                    }
                 }
             }
 
             @Override
             public void onRegister() {
                 lock();
-                try (Connection connection = client.getConnection()) {
+                connectionLock.lock();
+                try {
+                    Connection connection = getPersistentConnection();
                     String incrementalKey = options.incrementalKey;
                     String[] keyColumns = keyConverter.getSqlColumns();
                     String[] keyColumnDefinitions = keyConverter.getSqlColumnDefinitions();
@@ -303,8 +361,22 @@ public abstract class SqlDataStorageSupplier {
                             .setStatement(statement.toString())
                             .update();
                 } catch (SQLException e) {
+                    closePersistentConnection();
                     logger.log(Level.SEVERE, "Failed to create table", e);
                 } finally {
+                    connectionLock.unlock();
+                    unlock();
+                }
+            }
+
+            @Override
+            public void onUnregister() {
+                lock();
+                connectionLock.lock();
+                try {
+                    closePersistentConnection();
+                } finally {
+                    connectionLock.unlock();
                     unlock();
                 }
             }

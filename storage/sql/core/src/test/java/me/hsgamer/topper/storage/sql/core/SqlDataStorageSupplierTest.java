@@ -8,6 +8,7 @@ import org.junit.jupiter.api.Test;
 
 import java.lang.reflect.Proxy;
 import java.sql.Connection;
+import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.*;
@@ -111,6 +112,27 @@ public class SqlDataStorageSupplierTest {
     }
 
     @Test
+    public void reusesConnectionAndClosesOnUnregister() {
+        CountingClient client = new CountingClient();
+        client.fail = false;
+        AtomicInteger closes = new AtomicInteger();
+        client.connection = plainConnection(closes);
+        DataStorage<String, String> storage = supplier(client).getStorage("test", CONVERTER, CONVERTER);
+
+        assertTrue(storage.load().isEmpty());
+        assertTrue(storage.load().isEmpty());
+        assertEquals(1, client.connections.get());
+        assertEquals(0, closes.get());
+
+        storage.modify().orElseThrow(() -> new AssertionError("modifier expected")).commit();
+        assertEquals(1, client.connections.get());
+        assertEquals(0, closes.get());
+
+        storage.onUnregister();
+        assertEquals(1, closes.get());
+    }
+
+    @Test
     public void connectionFailureIsNotCached() {
         CountingClient client = new CountingClient();
         client.fail = true;
@@ -139,6 +161,93 @@ public class SqlDataStorageSupplierTest {
 
         modifier.rollback();
         assertTrue(closed[0]);
+    }
+
+    private static Connection plainConnection(AtomicInteger closes) {
+        return (Connection) Proxy.newProxyInstance(
+                Connection.class.getClassLoader(),
+                new Class<?>[]{Connection.class},
+                (proxy, method, args) -> {
+                    switch (method.getName()) {
+                        case "isClosed":
+                            return closes.get() > 0;
+                        case "close":
+                            closes.incrementAndGet();
+                            return null;
+                        case "prepareStatement":
+                            return plainStatement();
+                        case "setAutoCommit":
+                        case "commit":
+                        case "rollback":
+                            return null;
+                        case "toString":
+                            return "PlainConnection";
+                        case "hashCode":
+                            return System.identityHashCode(proxy);
+                        case "equals":
+                            return proxy == args[0];
+                        default:
+                            Class<?> returnType = method.getReturnType();
+                            if (returnType == boolean.class) return false;
+                            if (returnType == int.class) return 0;
+                            if (returnType == long.class) return 0L;
+                            return null;
+                    }
+                }
+        );
+    }
+
+    private static PreparedStatement plainStatement() {
+        return (PreparedStatement) Proxy.newProxyInstance(
+                PreparedStatement.class.getClassLoader(),
+                new Class<?>[]{PreparedStatement.class},
+                (proxy, method, args) -> {
+                    switch (method.getName()) {
+                        case "executeQuery":
+                            return plainResultSet();
+                        case "executeUpdate":
+                            return 0;
+                        case "toString":
+                            return "PlainStatement";
+                        case "hashCode":
+                            return System.identityHashCode(proxy);
+                        case "equals":
+                            return proxy == args[0];
+                        default:
+                            Class<?> returnType = method.getReturnType();
+                            if (returnType == boolean.class) return false;
+                            if (returnType == int.class) return 0;
+                            if (returnType == long.class) return 0L;
+                            return null;
+                    }
+                }
+        );
+    }
+
+    private static ResultSet plainResultSet() {
+        return (ResultSet) Proxy.newProxyInstance(
+                ResultSet.class.getClassLoader(),
+                new Class<?>[]{ResultSet.class},
+                (proxy, method, args) -> {
+                    switch (method.getName()) {
+                        case "next":
+                        case "isClosed":
+                            return false;
+                        case "toString":
+                            return "PlainResultSet";
+                        case "hashCode":
+                            return System.identityHashCode(proxy);
+                        case "equals":
+                            return proxy == args[0];
+                        default:
+                            Class<?> returnType = method.getReturnType();
+                            if (returnType == boolean.class) return false;
+                            if (returnType == int.class) return 0;
+                            if (returnType == long.class) return 0L;
+                            return null;
+                    }
+                }
+        );
     }
 
     private static Connection failingCommitConnection(boolean[] closed) {

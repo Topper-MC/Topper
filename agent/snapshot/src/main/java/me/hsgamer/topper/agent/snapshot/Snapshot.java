@@ -35,6 +35,22 @@ public final class Snapshot<K, V> {
         return indexMap.equals(other.indexMap);
     }
 
+    boolean sameKeyOrder(List<Map.Entry<K, V>> list) {
+        if (entryList.size() != list.size()) {
+            return false;
+        }
+        for (int i = 0; i < entryList.size(); i++) {
+            if (!Objects.equals(entryList.get(i).getKey(), list.get(i).getKey())) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    Map<K, Integer> getIndexMap() {
+        return indexMap;
+    }
+
     Set<Map.Entry<K, Integer>> indexEntries() {
         return indexMap.entrySet();
     }

@@ -7,7 +7,6 @@ import me.hsgamer.topper.agent.core.Notifier;
 import java.util.*;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Collectors;
-import java.util.stream.IntStream;
 import java.util.stream.Stream;
 
 public abstract class SnapshotAgent<K, V> implements Runnable {
@@ -40,9 +39,15 @@ public abstract class SnapshotAgent<K, V> implements Runnable {
         }
 
         List<Map.Entry<K, V>> list = getUrgentSnapshot();
-        Map<K, Integer> map = IntStream.range(0, list.size())
-                .mapToObj(i -> new AbstractMap.SimpleImmutableEntry<>(list.get(i).getKey(), i))
-                .collect(Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue));
+        Map<K, Integer> map;
+        if (currentSnapshot.sameKeyOrder(list)) {
+            map = currentSnapshot.getIndexMap();
+        } else {
+            map = new HashMap<>(list.size());
+            for (int i = 0; i < list.size(); i++) {
+                map.put(list.get(i).getKey(), i);
+            }
+        }
         Snapshot<K, V> newSnapshot = new Snapshot<>(list, map);
         if (!changeNotifier.isEmpty()) {
             changeNotifier.fire(new SnapshotChange<>(currentSnapshot, newSnapshot));

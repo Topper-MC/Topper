@@ -41,7 +41,7 @@ public abstract class ConfigFileDataStorage<K, V> extends FlatDataStorage<Config
 
     @Override
     protected Optional<String> loadFromFile(Config file, String key) {
-        return Optional.ofNullable(file.get(key)).map(Object::toString);
+        return Optional.of(file.node(key)).map(node -> node.get(String.class));
     }
 
     @Override

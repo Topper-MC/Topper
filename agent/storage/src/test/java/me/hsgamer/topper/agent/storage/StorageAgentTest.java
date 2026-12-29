@@ -5,17 +5,87 @@ import me.hsgamer.topper.agent.core.EntryEvent;
 import me.hsgamer.topper.agent.core.HolderEvent;
 import me.hsgamer.topper.agent.core.Notifier;
 import me.hsgamer.topper.data.core.DataEntry;
+import me.hsgamer.topper.data.core.DataHolder;
 import me.hsgamer.topper.storage.core.DataStorage;
 import org.junit.jupiter.api.Test;
 
 import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.UnaryOperator;
 
 import static org.junit.jupiter.api.Assertions.*;
 
 public class StorageAgentTest {
+    @Test
+    public void loadOnCreateNotifiesOthersWithoutResaving() {
+        FakeStorage storage = new FakeStorage();
+        UUID id = UUID.randomUUID();
+        storage.saved.put(id, 5.0);
+        StorageAgent<UUID, Double> agent = new StorageAgent<>(storage);
+        TestHolder holder = new TestHolder();
+        agent.bindTo(holder, true, true);
+        AtomicInteger updated = new AtomicInteger();
+        holder.entryNotifier.addListener(e -> {
+            if (e.kind == EntryEvent.Kind.UPDATED) {
+                updated.incrementAndGet();
+            }
+        });
+
+        DataEntry<UUID, Double> entry = holder.getOrCreateEntry(id);
+        assertEquals(Double.valueOf(5.0), entry.getValue());
+        assertEquals(1, updated.get());
+
+        agent.run();
+        assertEquals(0, storage.modifyCalls.get());
+        assertEquals(Double.valueOf(5.0), storage.saved.get(id));
+    }
+
+    @Test
+    public void reentrantUpdateDuringLoadIsNotSuppressed() {
+        FakeStorage storage = new FakeStorage();
+        UUID id = UUID.randomUUID();
+        storage.saved.put(id, 5.0);
+        StorageAgent<UUID, Double> agent = new StorageAgent<>(storage);
+        agent.setRetryDelayMillis(0);
+        TestHolder holder = new TestHolder();
+        agent.bindTo(holder, true, true);
+        AtomicInteger updates = new AtomicInteger();
+        holder.entryNotifier.addListener(e -> {
+            if (e.kind == EntryEvent.Kind.UPDATED && updates.incrementAndGet() == 1) {
+                e.entry.setValue(9.0);
+            }
+        });
+
+        DataEntry<UUID, Double> entry = holder.getOrCreateEntry(id);
+        assertEquals(Double.valueOf(9.0), entry.getValue());
+        agent.run();
+        assertEquals(Double.valueOf(9.0), storage.saved.get(id));
+    }
+
+    @Test
+    public void loadsValuesOnRegisterWhenNotLoadingOnCreate() {
+        FakeStorage storage = new FakeStorage();
+        UUID id = UUID.randomUUID();
+        storage.saved.put(id, 7.0);
+        StorageAgent<UUID, Double> agent = new StorageAgent<>(storage);
+        TestHolder holder = new TestHolder();
+        agent.bindTo(holder, false, true);
+        AtomicInteger updated = new AtomicInteger();
+        holder.entryNotifier.addListener(e -> {
+            if (e.kind == EntryEvent.Kind.UPDATED) {
+                updated.incrementAndGet();
+            }
+        });
+
+        holder.register();
+        DataEntry<UUID, Double> entry = holder.getEntry(id).orElseThrow();
+        assertEquals(Double.valueOf(7.0), entry.getValue());
+        assertEquals(0, updated.get());
+    }
+
     @Test
     public void retainsFailedBatchAndRetries() {
         FakeStorage storage = new FakeStorage();
@@ -234,7 +304,7 @@ public class StorageAgentTest {
         }
 
         @Override
-        public DataEntry<UUID, Double> getOrCreateEntry(UUID key) {
+        public DataEntry<UUID, Double> getOrCreateEntry(UUID key, Double defaultValue) {
             throw new UnsupportedOperationException();
         }
 
@@ -254,6 +324,96 @@ public class StorageAgentTest {
 
         @Override
         public void clear() {
+        }
+    }
+
+    private static final class TestHolder implements AgentHolder<UUID, Double> {
+        private final Notifier<EntryEvent<UUID, Double>> entryNotifier = new Notifier<>();
+        private final Notifier<HolderEvent> holderNotifier = new Notifier<>();
+        private final Map<UUID, DataEntry<UUID, Double>> entries = new ConcurrentHashMap<>();
+
+        @Override
+        public Notifier<EntryEvent<UUID, Double>> getEntryNotifier() {
+            return entryNotifier;
+        }
+
+        @Override
+        public Notifier<HolderEvent> getHolderNotifier() {
+            return holderNotifier;
+        }
+
+        @Override
+        public Double getDefaultValue() {
+            return null;
+        }
+
+        @Override
+        public DataEntry<UUID, Double> getOrCreateEntry(UUID key, Double defaultValue) {
+            return entries.computeIfAbsent(key, k -> {
+                TestEntry entry = new TestEntry(k, this, defaultValue == null ? getDefaultValue() : defaultValue);
+                onCreate(entry);
+                return entry;
+            });
+        }
+
+        @Override
+        public Optional<DataEntry<UUID, Double>> getEntry(UUID key) {
+            return Optional.ofNullable(entries.get(key));
+        }
+
+        @Override
+        public void removeEntry(UUID key) {
+            Optional.ofNullable(entries.remove(key)).ifPresent(this::onRemove);
+        }
+
+        @Override
+        public Map<UUID, DataEntry<UUID, Double>> getEntryMap() {
+            return Collections.unmodifiableMap(entries);
+        }
+
+        @Override
+        public void clear() {
+            entries.clear();
+        }
+    }
+
+    private static final class TestEntry implements DataEntry<UUID, Double> {
+        private final UUID key;
+        private final TestHolder holder;
+        private Double value;
+
+        private TestEntry(UUID key, TestHolder holder, Double value) {
+            this.key = key;
+            this.holder = holder;
+            this.value = value;
+        }
+
+        @Override
+        public UUID getKey() {
+            return key;
+        }
+
+        @Override
+        public Double getValue() {
+            return value;
+        }
+
+        @Override
+        public void setValue(UnaryOperator<Double> operator) {
+            Double oldValue = value;
+            Double newValue = operator.apply(oldValue);
+            if (newValue == null) {
+                newValue = holder.getDefaultValue();
+            }
+            value = newValue;
+            if (!Objects.equals(oldValue, newValue)) {
+                holder.onUpdate(this, oldValue, newValue);
+            }
+        }
+
+        @Override
+        public DataHolder<UUID, Double> getHolder() {
+            return holder;
         }
     }
 

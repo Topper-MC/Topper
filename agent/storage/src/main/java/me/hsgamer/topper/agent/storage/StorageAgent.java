@@ -17,6 +17,7 @@ public class StorageAgent<K, V> implements Runnable {
     private final Map<K, ValueWrapper<V>> storeMap = new HashMap<>();
     private final AtomicReference<Map<K, ValueWrapper<V>>> savingMap = new AtomicReference<>();
     private final AtomicReference<SaveToken> saveLock = new AtomicReference<>(null);
+    private final ThreadLocal<Map<K, V>> loadingValues = new ThreadLocal<>();
     private int maxEntryPerCall = 10;
     private long nextAttemptAt = 0L;
     private long retryDelayMillis = 5_000L;
@@ -31,11 +32,21 @@ public class StorageAgent<K, V> implements Runnable {
             switch (e.kind) {
                 case CREATED:
                     if (loadOnCreate) {
-                        storage.load(e.entry.getKey()).ifPresent(value -> e.entry.setValue(value, false));
+                        storage.load(e.entry.getKey()).ifPresent(value -> {
+                            V previous = beginLoad(e.entry.getKey(), value);
+                            try {
+                                e.entry.setValue(value);
+                            } finally {
+                                endLoad(e.entry.getKey(), value, previous);
+                            }
+                        });
                     }
                     break;
                 case UPDATED:
-                    scheduleValue(e.entry.getKey(), Objects.equals(e.newValue, e.entry.getHolder().getDefaultValue()) ? null : e.newValue);
+                    Map<K, V> loadingMap = loadingValues.get();
+                    if (loadingMap == null || !Objects.equals(loadingMap.get(e.entry.getKey()), e.newValue)) {
+                        scheduleValue(e.entry.getKey(), Objects.equals(e.newValue, e.entry.getHolder().getDefaultValue()) ? null : e.newValue);
+                    }
                     break;
                 case REMOVED:
                     if (scheduleOnEntryRemove) {
@@ -52,7 +63,7 @@ public class StorageAgent<K, V> implements Runnable {
                     storage.onRegister();
                     if (!loadOnCreate) {
                         try {
-                            storage.load().forEach((uuid, value) -> holder.getOrCreateEntry(uuid).setValue(value, false));
+                            storage.load().forEach(holder::getOrCreateEntry);
                         } catch (Exception ex) {
                             LOGGER.log(Level.SEVERE, "Failed to load entries", ex);
                         }
@@ -72,6 +83,27 @@ public class StorageAgent<K, V> implements Runnable {
 
     public void bindTo(AgentHolder<K, V> holder) {
         bindTo(holder, false, true);
+    }
+
+    private V beginLoad(K key, V value) {
+        Map<K, V> map = loadingValues.get();
+        if (map == null) {
+            map = new HashMap<>();
+            loadingValues.set(map);
+        }
+        return map.put(key, value);
+    }
+
+    private void endLoad(K key, V value, V previous) {
+        Map<K, V> map = loadingValues.get();
+        if (map == null) {
+            return;
+        }
+        if (previous != null) {
+            map.put(key, previous);
+        } else if (Objects.equals(map.get(key), value)) {
+            map.remove(key);
+        }
     }
 
     private void save(boolean urgent) {

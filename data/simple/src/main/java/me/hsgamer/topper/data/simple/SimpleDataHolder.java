@@ -18,9 +18,9 @@ public class SimpleDataHolder<K, V> implements DataHolder<K, V> {
     }
 
     @Override
-    public DataEntry<K, V> getOrCreateEntry(K key) {
+    public DataEntry<K, V> getOrCreateEntry(K key, @Nullable V defaultValue) {
         return entryMap.computeIfAbsent(key, u -> {
-            DataEntry<K, V> entry = new SimpleDataEntry<>(u, this);
+            DataEntry<K, V> entry = new SimpleDataEntry<>(u, this, defaultValue);
             onCreate(entry);
             return entry;
         });

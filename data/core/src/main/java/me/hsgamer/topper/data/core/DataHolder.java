@@ -8,7 +8,11 @@ import java.util.Optional;
 public interface DataHolder<K, V> {
     @Nullable V getDefaultValue();
 
-    DataEntry<K, V> getOrCreateEntry(K key);
+    DataEntry<K, V> getOrCreateEntry(K key, @Nullable V defaultValue);
+
+    default DataEntry<K, V> getOrCreateEntry(K key) {
+        return getOrCreateEntry(key, null);
+    }
 
     Optional<DataEntry<K, V>> getEntry(K key);
 

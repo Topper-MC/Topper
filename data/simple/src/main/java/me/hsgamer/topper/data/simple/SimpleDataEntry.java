@@ -2,6 +2,7 @@ package me.hsgamer.topper.data.simple;
 
 import me.hsgamer.topper.data.core.DataEntry;
 import me.hsgamer.topper.data.core.DataHolder;
+import org.jetbrains.annotations.Nullable;
 
 import java.util.Objects;
 import java.util.concurrent.atomic.AtomicReference;
@@ -12,10 +13,10 @@ public class SimpleDataEntry<K, V> implements DataEntry<K, V> {
     private final SimpleDataHolder<K, V> holder;
     private final AtomicReference<V> value;
 
-    public SimpleDataEntry(K key, SimpleDataHolder<K, V> holder) {
+    public SimpleDataEntry(K key, SimpleDataHolder<K, V> holder, @Nullable V defaultValue) {
         this.key = key;
         this.holder = holder;
-        this.value = new AtomicReference<>(holder.getDefaultValue());
+        this.value = new AtomicReference<>(defaultValue == null ? holder.getDefaultValue() : defaultValue);
     }
 
     @Override
@@ -29,13 +30,13 @@ public class SimpleDataEntry<K, V> implements DataEntry<K, V> {
     }
 
     @Override
-    public void setValue(UnaryOperator<V> operator, boolean notify) {
+    public void setValue(UnaryOperator<V> operator) {
         this.value.updateAndGet(oldValue -> {
             V newValue = operator.apply(oldValue);
             if (newValue == null) {
                 newValue = holder.getDefaultValue();
             }
-            if (notify && !Objects.equals(oldValue, newValue)) {
+            if (!Objects.equals(oldValue, newValue)) {
                 holder.onUpdate(this, oldValue, newValue);
             }
             return newValue;

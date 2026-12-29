@@ -7,6 +7,7 @@ import me.hsgamer.topper.agent.core.Notifier;
 import me.hsgamer.topper.data.core.DataEntry;
 import me.hsgamer.topper.data.core.DataHolder;
 import me.hsgamer.topper.value.core.ValueWrapper;
+import org.jetbrains.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 
 import java.util.Arrays;
@@ -123,9 +124,9 @@ public class UpdateAgentTest {
         }
 
         @Override
-        public DataEntry<String, Integer> getOrCreateEntry(String key) {
+        public DataEntry<String, Integer> getOrCreateEntry(String key, @Nullable Integer defaultValue) {
             return entries.computeIfAbsent(key, k -> {
-                TestEntry entry = new TestEntry(k, this);
+                TestEntry entry = new TestEntry(k, this, defaultValue == null ? getDefaultValue() : defaultValue);
                 onCreate(entry);
                 return entry;
             });
@@ -158,9 +159,10 @@ public class UpdateAgentTest {
         private final TestHolder holder;
         private Integer value;
 
-        private TestEntry(String key, TestHolder holder) {
+        private TestEntry(String key, TestHolder holder, Integer value) {
             this.key = key;
             this.holder = holder;
+            this.value = value;
         }
 
         @Override
@@ -174,11 +176,11 @@ public class UpdateAgentTest {
         }
 
         @Override
-        public void setValue(UnaryOperator<Integer> operator, boolean notify) {
+        public void setValue(UnaryOperator<Integer> operator) {
             Integer oldValue = value;
             Integer newValue = operator.apply(oldValue);
             value = newValue;
-            if (notify && !Objects.equals(oldValue, newValue)) {
+            if (!Objects.equals(oldValue, newValue)) {
                 holder.onUpdate(this, oldValue, newValue);
             }
         }

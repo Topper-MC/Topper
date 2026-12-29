@@ -2,6 +2,7 @@ package me.hsgamer.topper.agent.snapshot;
 
 import me.hsgamer.topper.data.core.DataEntry;
 import me.hsgamer.topper.data.core.DataHolder;
+import org.jetbrains.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 
 import java.util.*;
@@ -51,7 +52,7 @@ public class SnapshotHolderAgentTest {
         }
 
         @Override
-        public void setValue(UnaryOperator<Integer> operator, boolean notify) {
+        public void setValue(UnaryOperator<Integer> operator) {
             value = operator.apply(value);
         }
 
@@ -74,8 +75,8 @@ public class SnapshotHolderAgentTest {
         }
 
         @Override
-        public DataEntry<String, Integer> getOrCreateEntry(String key) {
-            return entries.computeIfAbsent(key, k -> new FakeEntry(k, null, this));
+        public DataEntry<String, Integer> getOrCreateEntry(String key, @Nullable Integer defaultValue) {
+            return entries.computeIfAbsent(key, k -> new FakeEntry(k, defaultValue == null ? getDefaultValue() : defaultValue, this));
         }
 
         @Override

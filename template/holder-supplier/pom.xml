@@ -6,7 +6,7 @@
     <parent>
         <groupId>me.hsgamer</groupId>
         <artifactId>topper-template</artifactId>
-        <version>4.25.2</version>
+        <version>4.26.0-SNAPSHOT</version>
     </parent>
 
     <artifactId>topper-template-holder-supplier</artifactId>

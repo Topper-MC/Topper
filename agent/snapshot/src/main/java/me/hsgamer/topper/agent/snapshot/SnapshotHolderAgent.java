@@ -2,7 +2,6 @@ package me.hsgamer.topper.agent.snapshot;
 
 import me.hsgamer.topper.agent.core.AgentHolder;
 import me.hsgamer.topper.data.core.DataEntry;
-import me.hsgamer.topper.data.core.DataHolder;
 
 import java.util.AbstractMap;
 import java.util.ArrayList;
@@ -12,17 +11,16 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Predicate;
 
 public class SnapshotHolderAgent<K, V> extends SnapshotAgent<K, V> {
-    private final DataHolder<K, V> holder;
+    private final AgentHolder<K, V> holder;
     private final AtomicBoolean needUpdating = new AtomicBoolean(true);
     private Predicate<DataEntry<K, V>> dataFilter = null;
 
-    public SnapshotHolderAgent(DataHolder<K, V> holder) {
+    public SnapshotHolderAgent(AgentHolder<K, V> holder) {
         this.holder = holder;
     }
 
-    @Override
-    public void bindTo(AgentHolder<K, V> holder) {
-        super.bindTo(holder);
+    public void bind() {
+        super.bindTo(holder.getHolderNotifier());
         holder.getEntryNotifier().addListener(e -> {
             switch (e.kind) {
                 case CREATED:

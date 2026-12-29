@@ -1,6 +1,5 @@
 package me.hsgamer.topper.agent.snapshot;
 
-import me.hsgamer.topper.agent.core.AgentHolder;
 import me.hsgamer.topper.agent.core.HolderEvent;
 import me.hsgamer.topper.agent.core.Notifier;
 
@@ -16,8 +15,8 @@ public abstract class SnapshotAgent<K, V> implements Runnable {
 
     protected abstract boolean needUpdate();
 
-    public void bindTo(AgentHolder<K, V> holder) {
-        holder.getHolderNotifier().addListener(e -> {
+    public void bindTo(Notifier<HolderEvent> holderNotifier) {
+        holderNotifier.addListener(e -> {
             if (e != HolderEvent.UNREGISTERED) {
                 return;
             }

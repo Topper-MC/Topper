@@ -1,5 +1,9 @@
 package me.hsgamer.topper.agent.snapshot;
 
+import me.hsgamer.topper.agent.core.AgentHolder;
+import me.hsgamer.topper.agent.core.EntryEvent;
+import me.hsgamer.topper.agent.core.HolderEvent;
+import me.hsgamer.topper.agent.core.Notifier;
 import me.hsgamer.topper.data.core.DataEntry;
 import me.hsgamer.topper.data.core.DataHolder;
 import org.jetbrains.annotations.Nullable;
@@ -62,11 +66,23 @@ public class SnapshotHolderAgentTest {
         }
     }
 
-    private static final class FakeHolder implements DataHolder<String, Integer> {
+    private static final class FakeHolder implements AgentHolder<String, Integer> {
         private final Map<String, DataEntry<String, Integer>> entries = new LinkedHashMap<>();
+        private final Notifier<EntryEvent<String, Integer>> entryNotifier = new Notifier<>();
+        private final Notifier<HolderEvent> holderNotifier = new Notifier<>();
 
         private void put(String key, Integer value) {
             entries.put(key, new FakeEntry(key, value, this));
+        }
+
+        @Override
+        public Notifier<EntryEvent<String, Integer>> getEntryNotifier() {
+            return entryNotifier;
+        }
+
+        @Override
+        public Notifier<HolderEvent> getHolderNotifier() {
+            return holderNotifier;
         }
 
         @Override

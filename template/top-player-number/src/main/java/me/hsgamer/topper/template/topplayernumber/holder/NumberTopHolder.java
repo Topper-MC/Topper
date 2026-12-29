@@ -86,7 +86,7 @@ public class NumberTopHolder extends SimpleDataHolder<UUID, Double> implements A
         boolean reverseOrder = settings.reverse();
         snapshotAgent.setComparator(reverseOrder ? Comparator.naturalOrder() : Comparator.reverseOrder());
         snapshotAgent.setDataFilter(entry -> entry.getValue() != null);
-        snapshotAgent.bindTo(this);
+        snapshotAgent.bind();
         bindAutoTask(template, snapshotAgent, TaskType.SNAPSHOT, settings.valueProvider());
 
         template.modifyNotifiers(this);

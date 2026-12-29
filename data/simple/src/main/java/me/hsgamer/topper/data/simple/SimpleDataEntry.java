@@ -31,16 +31,21 @@ public class SimpleDataEntry<K, V> implements DataEntry<K, V> {
 
     @Override
     public void setValue(UnaryOperator<V> operator) {
-        this.value.updateAndGet(oldValue -> {
+        while (true) {
+            V oldValue = value.get();
             V newValue = operator.apply(oldValue);
             if (newValue == null) {
                 newValue = holder.getDefaultValue();
             }
-            if (!Objects.equals(oldValue, newValue)) {
-                holder.onUpdate(this, oldValue, newValue);
+            // Make sure the oldValue is still the same in the case of concurrent call
+            // If false, re-loop to read the new value
+            if (value.compareAndSet(oldValue, newValue)) {
+                if (!Objects.equals(oldValue, newValue)) {
+                    holder.onUpdate(this, oldValue, newValue);
+                }
+                return;
             }
-            return newValue;
-        });
+        }
     }
 
     @Override
